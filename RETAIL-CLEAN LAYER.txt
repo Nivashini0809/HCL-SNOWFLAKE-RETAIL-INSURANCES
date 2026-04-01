@@ -1,0 +1,147 @@
+ROLE: IDENTIFY THE ANOMOLGIES IN DIFFERENT TABLE AND PROCESS IT IN SILVER LAYER
+CLEANING OF DATA IN CUSTOMERS TABLE
+
+
+	CREATE OR REPLACE TABLE VALIDATED.customers AS
+SELECT
+    customer_id,
+    TRIM(customer_name) AS customer_name,
+    CASE
+        WHEN email LIKE '%@%.%' THEN LOWER(email)
+        ELSE NULL
+    END AS email,
+    phone,gender,
+    CASE
+        WHEN age IS NULL OR age < 0 THEN NULL
+        ELSE age
+    END AS age,
+    city,
+    state,
+    loyalty_tier,
+    CASE
+        WHEN TRY_TO_DATE(signup_date) IS NULL THEN NULL
+        ELSE TO_DATE(signup_date)
+    END AS signup_date,
+ status
+FROM RAW.customers
+where customer_id is not null;
+
+
+CLEANING OF DATA IN PRODUCTS TABLE
+	CREATE OR REPLACE TABLE VALIDATED.products AS
+SELECT DISTINCT
+    product_id,
+    CASE
+        WHEN product_name IS NULL OR TRIM(product_name) = ''
+        THEN 'UNKNOWN_PRODUCT'
+        ELSE TRIM(product_name)
+    END AS product_name,
+    UPPER(category) AS category,
+    UPPER(sub_category) AS sub_category,
+    UPPER(brand) AS brand,
+    ROUND(
+        CASE WHEN cost_price IS NULL OR cost_price < 0 THEN 0 ELSE cost_price END, 2
+    ) AS cost_price,
+    ROUND(
+        CASE
+            WHEN selling_price IS NULL OR selling_price < 0 THEN 0
+            WHEN selling_price < cost_price THEN cost_price
+            ELSE selling_price
+        END, 2
+    ) AS selling_price,
+    ROUND(selling_price - cost_price, 2) AS profit,
+    UPPER(status) AS status
+FROM RAW.products
+WHERE product_id IS NOT NULL;
+
+
+CLEANING OF DATA IN inventory TABLE
+
+	CREATE OR REPLACE TABLE VALIDATED.inventory AS
+SELECT
+    store_id,
+    product_id,
+    CASE
+        WHEN available_qty IS NULL OR available_qty < 0 THEN 0
+        ELSE available_qty
+    END AS available_qty,
+    reorder_level,
+    CASE
+        WHEN TRY_TO_DATE(last_restock_date) IS NULL THEN NULL
+        WHEN TO_DATE(last_restock_date) > CURRENT_DATE THEN CURRENT_DATE
+        ELSE TO_DATE(last_restock_date)
+    END AS last_restock_date,
+FROM RAW.inventory
+WHERE store_id IS NOT NULL AND product_id IS NOT NULL;
+
+
+
+CLEANING OF DATA IN sales TABLE
+
+CREATE OR REPLACE TABLE VALIDATED.sales AS
+SELECT DISTINCT
+    txn_id,
+
+    customer_id,
+    store_id,
+    product_id,
+
+    CASE
+        WHEN TRY_TO_TIMESTAMP(txn_timestamp) IS NULL THEN CURRENT_TIMESTAMP
+        ELSE TO_TIMESTAMP(txn_timestamp)
+    END AS txn_timestamp,
+
+    UPPER(channel) AS channel,
+    payment_mode,
+
+    CASE
+        WHEN quantity IS NULL OR quantity < 0 THEN 1
+        ELSE quantity
+    END AS quantity,
+
+    ROUND(
+        CASE
+            WHEN unit_price IS NULL OR unit_price < 0 THEN 0
+            ELSE unit_price
+        END, 2
+    ) AS unit_price,
+
+    ROUND(
+        CASE
+            WHEN discount_amount IS NULL OR discount_amount < 0 THEN 0
+            WHEN discount_amount > total_amount THEN total_amount
+            ELSE discount_amount
+        END, 2
+    ) AS discount_amount,
+    ROUND(
+        CASE
+            WHEN total_amount IS NULL OR total_amount < 0 THEN 0
+            ELSE total_amount
+        END, 2
+    ) AS total_amount,
+    CASE
+        WHEN is_return IS NULL THEN FALSE
+        ELSE is_return
+    END AS is_return,
+
+    CASE
+        WHEN is_flagged IS NULL THEN FALSE
+        ELSE is_flagged
+    END AS is_flagged
+FROM RAW.sales
+WHERE txn_id IS NOT NULL;
+
+
+IMPLEMENTED ROW ACCESS POLICY
+
+CREATE ROW ACCESS POLICY customer_state_policy
+AS (state STRING)
+RETURNS BOOLEAN ->
+CASE
+    WHEN CURRENT_ROLE() = 'ACCOUNTADMIN' THEN TRUE
+    WHEN CURRENT_ROLE() = 'TN_ANALYST' AND state = 'TN' THEN TRUE
+    WHEN CURRENT_ROLE() = 'KA_ANALYST' AND state = 'KA' THEN TRUE
+    ELSE FALSE
+END;
+
+
